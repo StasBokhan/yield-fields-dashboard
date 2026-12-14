@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yield Fields — revenue, $YIELD flows and player spending</title>
+<meta name="description" content="On-chain economics of Yield Fields, the farming game on Robinhood Chain: what players spend, what the game earns, where the fees go and how money flows into $YIELD. Live from the chain.">
+<style>
+:root {
+  color-scheme: light;
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.10); --hover: rgba(11, 11, 11, 0.045); --popover-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+  --good: #006c10; --bad: #b42318;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --t1: #84b9f3; --t2: #519ced; --t3: #257de0; --t4: #1b64be; --t5: #0f4a96;
+  --fs-cap: 12.5px; --fs-body: 14px; --fs-h2: 17px; --fs-title: 28px; --fs-kpi: 26px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030; --axis: #474747;
+    --border: rgba(255, 255, 255, 0.10); --hover: rgba(255, 255, 255, 0.06); --popover-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+    --good: #53c556; --bad: #ff8a80;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --t1: #9dc8f7; --t2: #6aabf1; --t3: #338ced; --t4: #2370cd; --t5: #1757ac;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--ink); font-family: var(--font); font-size: var(--fs-body); line-height: 1.5; }
+a { color: inherit; }
+.yf { max-width: 1180px; margin: 0 auto; padding: 32px 20px 56px; display: flex; flex-direction: column; gap: 28px; }
+.yf-head { display: flex; flex-direction: column; gap: 8px; }
+.yf-title { font-size: var(--fs-title); font-weight: 650; letter-spacing: -0.01em; margin: 0; line-height: 1.2; }
+.yf-lede { font-size: var(--fs-h2); line-height: 1.5; margin: 0; max-width: 62em; }
+.yf-lede b { font-weight: 650; }
+.yf-meta, .yf-note, .yf-src { font-size: var(--fs-cap); color: var(--ink-2); margin: 0; line-height: 1.55; }
+.yf-note b { color: var(--ink); font-weight: 600; }
+.yf-status.is-error { color: var(--bad); }
+.yf-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+@media (min-width: 900px) { .yf-kpis { grid-template-columns: repeat(3, 1fr); } }
+.yf-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; min-width: 0; }
+.yf-kpi { display: flex; flex-direction: column; gap: 4px; }
+.yf-kpi-label { font-size: var(--fs-cap); color: var(--ink-2); }
+.yf-kpi-value { font-size: var(--fs-kpi); font-weight: 600; line-height: 1.15; min-height: 1.15em; letter-spacing: -0.01em; }
+.yf-kpi-sub { font-size: var(--fs-cap); color: var(--ink-2); line-height: 1.45; }
+.yf-kpi-sub b { color: var(--ink); font-weight: 600; }
+.yf-up { color: var(--good); }
+.yf-down { color: var(--bad); }
+.yf-h2 { font-size: var(--fs-h2); font-weight: 600; margin: 0; }
+.yf-h3 { font-size: var(--fs-body); font-weight: 600; margin: 0; }
+.yf-part { display: flex; flex-direction: column; gap: 12px; }
+.yf-part > .yf-h2 { font-size: 20px; }
+.yf-section { display: flex; flex-direction: column; gap: 10px; }
+.yf-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+.yf-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--fs-cap); color: var(--ink-2); margin: 0; padding: 0; list-style: none; }
+.yf-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.yf-sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.yf-sw-line { width: 14px; height: 2px; border-radius: 1px; display: inline-block; }
+.yf-chart { position: relative; width: 100%; min-height: 200px; }
+.yf-chart svg { display: block; width: 100%; overflow: visible; }
+.yf-chart .tick text, .yf-axis-label { fill: var(--ink-2); font-size: var(--fs-cap); font-family: var(--font); font-variant-numeric: tabular-nums; }
+.yf-grid .tick line { stroke: var(--grid); stroke-width: 1; }
+.yf-baseline { stroke: var(--axis); stroke-width: 1; }
+.yf-cross { stroke: var(--axis); stroke-width: 1; }
+.yf-hover { fill: var(--hover); }
+.yf-dot { stroke: var(--surface); stroke-width: 2; }
+.yf-seg-label { fill: #ffffff; font-size: var(--fs-cap); font-weight: 600; font-family: var(--font); }
+.yf-seg-label.yf-seg-dark { fill: #0b0b0b; }
+.yf-tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--popover-shadow); border-radius: 10px; padding: 8px 10px; font-size: var(--fs-cap); line-height: 1.55; white-space: nowrap; z-index: 3; }
+.yf-tip-h { font-weight: 600; margin-bottom: 2px; }
+.yf-tip-r { display: grid; grid-template-columns: 12px auto auto; align-items: center; gap: 0 8px; color: var(--ink-2); }
+.yf-tip-r b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.yf-tip-key { width: 12px; height: 2px; border-radius: 1px; display: inline-block; }
+.yf-numbers summary { cursor: pointer; font-size: var(--fs-cap); color: var(--ink-2); }
+.yf-numbers[open] summary { margin-bottom: 8px; }
+.yf-tablewrap { overflow-x: auto; }
+.yf-table { width: 100%; border-collapse: collapse; font-size: var(--fs-cap); font-variant-numeric: tabular-nums; }
+.yf-table th { text-align: right; font-weight: 600; color: var(--ink-2); padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+.yf-table td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+.yf-table th:first-child, .yf-table td:first-child { text-align: left; }
+.yf-table td.yf-wrap, .yf-table th.yf-wrap { white-space: normal; text-align: left; min-width: 14em; }
+.yf-table td.yf-left, .yf-table th.yf-left { text-align: left; }
+.yf-table tr.yf-total td { font-weight: 600; }
+.yf-table tr.yf-partial td { color: var(--ink-2); }
+.yf-table code { font-size: 0.95em; }
+.yf-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px 24px; margin: 0; }
+.yf-facts div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--grid); padding: 5px 0; font-size: var(--fs-cap); }
+.yf-facts dt { color: var(--ink-2); }
+.yf-facts dd { margin: 0; font-weight: 600; text-align: right; }
+.yf-list { margin: 0; padding-left: 1.2em; font-size: var(--fs-cap); line-height: 1.6; color: var(--ink-2); }
+.yf-list li { margin-bottom: 6px; }
+.yf-list b { color: var(--ink); font-weight: 600; }
+.is-loading .yf-kpi-value, .is-loading .yf-chart { opacity: 0.55; }
+@media print { .yf-tip { display: none; } }
+</style>
+</head>
+<body>
+<main class="yf is-loading" id="app">
+
+<header class="yf-head">
+  <h1 class="yf-title">Yield Fields — revenue, $YIELD flows and player spending</h1>
+  <p class="yf-lede" id="lede">Loading the numbers from Robinhood Chain…</p>
+  <p class="yf-meta">Every figure is read from the game's contracts on Robinhood Chain: no estimates, no self-reported numbers. ETH amounts are converted to dollars at each day's ETH price. Definitions and sources are at the <a href="#method">bottom of the page</a>.</p>
+  <p class="yf-meta yf-status" id="status" aria-live="polite">Loading…</p>
+</header>
+
+<section class="yf-kpis" aria-label="Key figures">
+  <div class="yf-card yf-kpi"><div class="yf-kpi-label">Spent on seed packs</div><div class="yf-kpi-value" id="k-packs">—</div><div class="yf-kpi-sub" id="k-packs-sub">—</div></div>
+  <div class="yf-card yf-kpi"><div class="yf-kpi-label">Paid back to players for crops</div><div class="yf-kpi-value" id="k-payout">—</div><div class="yf-kpi-sub" id="k-payout-sub">—</div></div>
+  <div class="yf-card yf-kpi"><div class="yf-kpi-label">Fees the game collected</div><div class="yf-kpi-value" id="k-fees">—</div><div class="yf-kpi-sub" id="k-fees-sub">—</div></div>
+  <div class="yf-card yf-kpi"><div class="yf-kpi-label">Team's cut of those fees</div><div class="yf-kpi-value" id="k-team">—</div><div class="yf-kpi-sub" id="k-team-sub">—</div></div>
+  <div class="yf-card yf-kpi"><div class="yf-kpi-label">Farmers Co-op buybacks</div><div class="yf-kpi-value" id="k-coop">—</div><div class="yf-kpi-sub" id="k-coop-sub">—</div></div>
+  <div class="yf-card yf-kpi"><div class="yf-kpi-label">$YIELD price</div><div class="yf-kpi-value" id="k-price">—</div><div class="yf-kpi-sub" id="k-price-sub">—</div></div>
+</section>
+
+<section class="yf-card yf-section" aria-labelledby="h-week">
+  <h2 class="yf-h2" id="h-week">Last 7 full days</h2>
+  <dl class="yf-facts" id="week"></dl>
+  <p class="yf-note">Compared with the 7 days before. Today is not included because it is not over yet.</p>
+</section>
+
+<section class="yf-part" aria-labelledby="h-rev">
+  <h2 class="yf-h2" id="h-rev">1. Revenue: what the game earns and who gets it</h2>
+
+  <div class="yf-card yf-section">
+    <h3 class="yf-h3">Fees collected per day</h3>
+    <ul class="yf-legend">
+      <li><span class="yf-sw" style="background:var(--s1)"></span>Co-op Dues on crop sales</li>
+      <li><span class="yf-sw" style="background:var(--s2)"></span>$YIELD buy and sell taxes</li>
+      <li><span class="yf-sw" style="background:var(--s3)"></span>NFT royalties</li>
+      <li><span class="yf-sw" style="background:var(--s4)"></span>Truffle Pigs and Fert Decks</li>
+    </ul>
+    <div class="yf-chart" id="c-fees"></div>
+    <p class="yf-note" id="n-fees"></p>
+    <details class="yf-numbers"><summary>Show the numbers</summary><div id="t-fees"></div></details>
+  </div>
+
+  <div class="yf-card yf-section">
+    <h3 class="yf-h3">Where the fees go, all time</h3>
+    <div class="yf-chart" id="c-dest" style="min-height:28px"></div>
+    <ul class="yf-legend">
+      <li><span class="yf-sw" style="background:var(--s1)"></span>Farmers Co-op (spent on $YIELD buybacks)</li>
+      <li><span class="yf-sw" style="background:var(--s2)"></span>Deed holders' Root Cellars</li>
+      <li><span class="yf-sw" style="background:var(--s3)"></span>Co-op Safe (launch-tax reserve)</li>
+      <li><span class="yf-sw" style="background:var(--s4)"></span>Team</li>
+    </ul>
+    <div id="t-dest"></div>
+    <p class="yf-note" id="n-dest"></p>
+  </div>
+
+  <div class="yf-card yf-section">
+    <h3 class="yf-h3">Fee schedule today</h3>
+    <div id="t-schedule"></div>
+    <p class="yf-src">Rates read from the contracts (Cornhub, pool hook, Co-op vault, splitters); history from their on-chain settings changes and the <a href="https://yieldfields.fun/docs/reference/patch-notes">patch notes</a>.</p>
+  </div>
+</section>
+
+<section class="yf-part" aria-labelledby="h-flow">
+  <h2 class="yf-h2" id="h-flow">2. Money into $YIELD</h2>
+  <p class="yf-note" id="n-flow-lede"></p>
+
+  <div class="yf-card yf-section">
+    <h3 class="yf-h3">ETH into and out of the $YIELD pool per day</h3>
+    <ul class="yf-legend">
+      <li><span class="yf-sw" style="background:var(--s1)"></span>Farmer buying $YIELD to pay for crops</li>
+      <li><span class="yf-sw" style="background:var(--s2)"></span>Farmers Co-op buybacks</li>
+      <li><span class="yf-sw" style="background:var(--s3)"></span>Traders: buys above the line, sells below</li>
+    </ul>
+    <div class="yf-chart" id="c-flow"></div>
+    <p class="yf-note">Swaps on the official Uniswap v4 YIELD/ETH pool. "Traders" is every wallet and router that is not the game itself; most of their selling is farmers cashing out the $YIELD they were paid. Taxes are not included here: they are counted under fees.</p>
+    <details class="yf-numbers"><summary>Show the numbers</summary><div id="t-flow"></div></details>
+  </div>
+
+  <div class="yf-grid2">
+    <div class="yf-card yf-section">
+      <h3 class="yf-h3">Net ETH that has stayed in $YIELD since launch</h3>
+      <div class="yf-chart" id="c-cum"></div>
+      <p class="yf-note">Running total of buys minus sells on the pool, all buyers together. Today is included so far.</p>
+      <details class="yf-numbers"><summary>Show the numbers</summary><div id="t-cum"></div></details>
+    </div>
+    <div class="yf-card yf-section">
+      <h3 class="yf-h3">$YIELD price, end of each day</h3>
+      <div class="yf-chart" id="c-price"></div>
+      <p class="yf-note">Last trade of each UTC day in ETH, times that day's ETH price. Today: the live DexScreener price.</p>
+      <details class="yf-numbers"><summary>Show the numbers</summary><div id="t-price"></div></details>
+    </div>
+  </div>
+
+  <div class="yf-grid2">
+    <div class="yf-card yf-section">
+      <h3 class="yf-h3">Who bought $YIELD, all time</h3>
+      <div class="yf-chart" id="c-buyers" style="min-height:28px"></div>
+      <ul class="yf-legend">
+        <li><span class="yf-sw" style="background:var(--s1)"></span>Farmer (pays crops in $YIELD)</li>
+        <li><span class="yf-sw" style="background:var(--s2)"></span>Farmers Co-op</li>
+        <li><span class="yf-sw" style="background:var(--s3)"></span>Traders</li>
+      </ul>
+      <div id="t-buyers"></div>
+    </div>
+    <div class="yf-card yf-section">
+      <h3 class="yf-h3">Where the $YIELD supply is</h3>
+      <div id="t-supply"></div>
+      <p class="yf-note" id="n-supply"></p>
+    </div>
+  </div>
+</section>
+
+<section class="yf-part" aria-labelledby="h-spend">
+  <h2 class="yf-h2" id="h-spend">3. What players spend in the game</h2>
+
+  <div class="yf-card yf-section">
+    <h3 class="yf-h3">Seed packs bought per day, by pack</h3>
+    <ul class="yf-legend">
+      <li><span class="yf-sw" style="background:var(--t1)"></span>Bronze 0.005 ETH</li>
+      <li><span class="yf-sw" style="background:var(--t2)"></span>Silver 0.01</li>
+      <li><span class="yf-sw" style="background:var(--t3)"></span>Gold 0.05</li>
+      <li><span class="yf-sw" style="background:var(--t4)"></span>Platinum 0.1</li>
+      <li><span class="yf-sw" style="background:var(--t5)"></span>Diamond 0.25</li>
+    </ul>
+    <div class="yf-chart" id="c-packs"></div>
+    <p class="yf-note" id="n-packs"></p>
+    <details class="yf-numbers"><summary>Show the numbers</summary><div id="t-packs"></div></details>
+  </div>
+
+  <div class="yf-grid2">
+    <div class="yf-card yf-section">
+      <h3 class="yf-h3">Pack money in vs crop money out, per day</h3>
+      <ul class="yf-legend">
+        <li><span class="yf-sw-line" style="background:var(--s1)"></span>Spent on packs</li>
+        <li><span class="yf-sw-line" style="background:var(--s2)"></span>Paid back for crops (Broker ETH + Farmer $YIELD)</li>
+      </ul>
+      <div class="yf-chart" id="c-payout"></div>
+      <p class="yf-note">Crops sold to the Farmer are counted at the ETH the game spent buying $YIELD for the player.</p>
+      <details class="yf-numbers"><summary>Show the numbers</summary><div id="t-payout"></div></details>
+    </div>
+    <div class="yf-card yf-section">
+      <h3 class="yf-h3">Paying players per day</h3>
+      <ul class="yf-legend">
+        <li><span class="yf-sw" style="background:var(--s1)"></span>Returning wallets</li>
+        <li><span class="yf-sw" style="background:var(--s2)"></span>New wallets</li>
+      </ul>
+      <div class="yf-chart" id="c-players"></div>
+      <p class="yf-note">Wallets that bought a pack or a Truffle Pig, or sold crops, that day. One person can use several wallets.</p>
+      <details class="yf-numbers"><summary>Show the numbers</summary><div id="t-players"></div></details>
+    </div>
+  </div>
+</section>
+
+<section class="yf-part" aria-labelledby="h-coop">
+  <h2 class="yf-h2" id="h-coop">4. The Farmers Co-op</h2>
+  <div class="yf-card yf-section">
+    <h3 class="yf-h3">Money into the Co-op vs ETH it spends on $YIELD, per day</h3>
+    <ul class="yf-legend">
+      <li><span class="yf-sw-line" style="background:var(--s1)"></span>Money in (dues, taxes, royalties, pigs)</li>
+      <li><span class="yf-sw-line" style="background:var(--s2)"></span>Spent on buybacks</li>
+    </ul>
+    <div class="yf-chart" id="c-coop"></div>
+    <p class="yf-note" id="n-coop"></p>
+    <details class="yf-numbers"><summary>Show the numbers</summary><div id="t-coop"></div></details>
+  </div>
+</section>
+
+<section class="yf-part" aria-labelledby="h-days">
+  <h2 class="yf-h2" id="h-days">Day by day</h2>
+  <div class="yf-card yf-section">
+    <div id="t-days"></div>
+    <p class="yf-note">UTC days. The first row is today and is still filling up.</p>
+  </div>
+</section>
+
+<section class="yf-part" aria-labelledby="h-time">
+  <h2 class="yf-h2" id="h-time">Timeline and settings changes</h2>
+  <div class="yf-card yf-section">
+    <div id="t-timeline"></div>
+    <p class="yf-src">Rows marked "on-chain" come from the contracts' own events; the others from the <a href="https://yieldfields.fun/docs/reference/patch-notes">patch notes</a> and the <a href="https://yieldfields.fun/docs">docs</a>.</p>
+  </div>
+</section>
+
+<section class="yf-part" id="method" aria-labelledby="h-method">
+  <h2 class="yf-h2" id="h-method">How this is counted</h2>
+  <div class="yf-card yf-section">
+    <ul class="yf-list" id="method-list">
+      <li><b>Spent on seed packs</b> is the ETH paid in every <code>PacksPurchased</code> event of The Cornhub. Pack prices: Bronze 0.005, Silver 0.01, Gold 0.05, Platinum 0.1, Diamond 0.25 ETH.</li>
+      <li><b>Paid back for crops</b> is the ETH the Broker paid (<code>VegetablesSold</code>, sold for ETH) plus the ETH the Farmer spent buying $YIELD for the player (crop value minus Co-op Dues). Packs are priced so that a pack is worth 100% of its price on average (99.5% before Dec 11); the game does not earn on the pack itself. The ETH that stays in The Cornhub backs the seeds and crops players have not sold yet.</li>
+      <li><b>Fees</b> are Co-op Dues on crop sales (<code>VegetablesSold</code> fee), every $YIELD tax the pool hook collected (<code>TaxCollected</code>: base 2% buy and 3% sell, the extra sell tax during heavy selling, and the launch tax of the first 6 hours), the 5% royalty on Founding Deeds and items (Royalty splitter), Truffle Pigs (0.01 ETH) and Fert Decks (0.01 ETH).</li>
+      <li><b>Where fees go</b> follows the money on-chain: the tax and royalty splitters' <code>Distributed</code> events, the hook's <code>TaxesForwarded</code> events, The Cornhub's fee destination at the time of each sale, and deed staking's <code>BackingReceived</code> events. The team's cut is the TEAM share of the splitters plus the pig fees paid in the first hours of pig sales, when the fee destination was still the team wallet.</li>
+      <li><b>Farmers Co-op</b> is the buyback vault <code>0xF17F…1B4f</code>. Its buybacks are its <code>Buyback</code> events (ETH spent including the 0.1% caller reward). Part of its money came as a plain ETH transfer with no event: the launch seed. It is worked out as balance + everything spent − everything that arrived with an event.</li>
+      <li><b>Money into $YIELD</b> is every <code>Swap</code> on the official Uniswap v4 YIELD/ETH pool (<code>0x95e6…391d</code>), grouped by who called the pool: The Cornhub (the Farmer), the Co-op vault, or anyone else.</li>
+      <li><b>Days</b> are UTC days. The first block of each day is found on-chain and saved in <code>data/day_blocks.json</code>. Dollar values use DefiLlama's daily ETH price for that day (today: the current price).</li>
+      <li><b>Live updates:</b> the snapshot in <code>data/</code> is rebuilt by <code>scripts/build_data.py</code>. When the page is open it reads every event after the snapshot's last block straight from Robinhood Chain's public RPC, decodes it the same way, and checks again every 15 minutes. If the chain cannot be reached, the snapshot is shown and the line under the title says so.</li>
+    </ul>
+  </div>
+  <div class="yf-card yf-section">
+    <h3 class="yf-h3">Contracts on Robinhood Chain</h3>
+    <div id="t-contracts"></div>
+    <p class="yf-src">The first five are listed on the official <a href="https://yieldfields.fun/docs/reference/official-links-and-contracts">links and contracts page</a>; the rest are named in the contract map of the yieldfields.fun app and confirmed by their events. Links open the Blockscout explorer.</p>
+  </div>
+  <div class="yf-card yf-section">
+    <h3 class="yf-h3">Sources</h3>
+    <ul class="yf-list">
+      <li>Robinhood Chain public RPC, <code>https://rpc.mainnet.chain.robinhood.com</code> (chain id 4663): every event, balance and setting on this page.</li>
+      <li><a href="https://dexscreener.com/robinhood/0x95e6a0b5dec1f0a5c8d5b84ae746a8bd5b01008ea662459accf1f8c7c4da391d">DexScreener, YIELD/ETH pool</a>: live price, liquidity and 24-hour volume.</li>
+      <li><a href="https://defillama.com/docs/api">DefiLlama coins API</a>: daily and current ETH/USD price.</li>
+      <li>Yield Fields docs: <a href="https://yieldfields.fun/docs/reference/fees-and-risks">Fees and risks</a>, <a href="https://yieldfields.fun/docs/farming-and-yield/yield">$YIELD</a>, <a href="https://yieldfields.fun/docs/the-farmers-co-op/how-the-farmers-co-op-works">How the Farmers Co-op works</a>, <a href="https://yieldfields.fun/docs/reference/patch-notes">Patch notes</a>, <a href="https://yieldfields.fun/docs/reference/official-links-and-contracts">Official links and contracts</a>.</li>
+      <li>Contract addresses and event definitions: the yieldfields.fun app code (its contract map and ABIs).</li>
+      <li><a href="https://robinhoodchain.blockscout.com/">Blockscout explorer for Robinhood Chain</a>, to check any address or transaction by hand.</li>
+    </ul>
+    <p class="yf-note">This page is an independent analysis, not affiliated with Yield Fields or Skarly. Not financial advice.</p>
+  </div>
+</section>
+
+</main>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="js/yf-helpers.js"></script>
+<script src="js/yf-chain.js"></script>
+<script src="js/yf-app.js"></script>
+</body>
+</html>

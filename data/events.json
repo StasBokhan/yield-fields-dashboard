@@ -1,0 +1,47 @@
+{
+ "rows": [
+  {
+   "date": "2026-10-12",
+   "what": "Founding Deeds sale (Oct 12–13): 2,338 guaranteed-whitelist deeds at 0.1 ETH, then a Dutch auction that sold 975 deeds at a final price of 0.9997 ETH; 20 more were kept by the team. The sale raised 1,208.5 ETH, all of it since withdrawn from the contract.",
+   "source": "on-chain"
+  },
+  {
+   "date": "2026-11-01",
+   "what": "Deed staking contract deployed; Phase 1 deeds open on Nov 3, a Fert Deck costs 0.01 ETH (paid into the Root Cellars).",
+   "source": "patch notes v1.0"
+  },
+  {
+   "date": "2026-11-20",
+   "what": "Seed packs go on sale at The Cornhub, 0.005 to 0.25 ETH.",
+   "source": "on-chain"
+  },
+  {
+   "date": "2026-11-27",
+   "what": "Truffle Pig sales open at 0.01 ETH. $YIELD pool created on Uniswap v4 with 80M $YIELD single-sided; the Co-op vault, splitters and Co-op Safe go live.",
+   "source": "patch notes v1.0.1 and on-chain"
+  },
+  {
+   "date": "2026-12-02",
+   "what": "Launch at 14:00 UTC: farming, selling, truffles and $YIELD trading open. A launch tax on buys runs for 6 hours (90% falling to 2%). The Co-op starts buying $YIELD at 20:00 UTC, 3% of its fund a day. Its launch seed, about 181 ETH (~$300K, the docs' day-one amount), arrived as a plain transfer with no event.",
+   "source": "patch notes v1.1 and on-chain"
+  },
+  {
+   "date": "2026-12-04",
+   "what": "Truffle payouts raised to 25% of the Truffle Pool a day; the Co-op's daily spend goes from 3% to 4%.",
+   "source": "patch notes v1.1.3 and on-chain"
+  },
+  {
+   "date": "2026-12-08",
+   "what": "The team says the launch fell short of what players expected (fees too high, farming loop unfinished) and announces fee cuts.",
+   "source": "news: BlockchainGamer.biz, EGamers"
+  },
+  {
+   "date": "2026-12-11",
+   "what": "The Big Grow, part 1: Co-op Dues cut to 3% (Farmer) and 6% (Broker); packs are worth 100% of their price on average; the Co-op spends 6.9% of its fund a day; crops grow in 2 to 24 hours.",
+   "source": "patch notes v1.2 and on-chain"
+  }
+ ],
+ "meta": {
+  "note": "Hand-written milestones. The settings changes the contracts announce on-chain are added by the page from data/params.json."
+ }
+}
