@@ -9,14 +9,17 @@ the JSON files the page reads. No API keys are needed.
 Usage (from the repository root):
     python scripts/build_data.py
 
-Only the Python standard library is used. A full rebuild takes one to three minutes;
-the UTC day boundaries already found are kept in data/day_blocks.json so they are
-not searched for again.
+Only the Python standard library is used. A full rebuild takes about a minute, or longer
+when the public RPC asks callers to slow down: the script then waits and tries again.
+The UTC day boundaries already found are kept in data/day_blocks.json so they are not
+searched for again.
 """
 import bisect
 import datetime as dt
+import http.client
 import json
 import os
+import random
 import sys
 import time
 import urllib.error
@@ -28,10 +31,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.environ.get('YF_DATA', os.path.join(ROOT, 'data'))  # override only for tests
 WEI = 10 ** 18
 FIRST_DAY = '2026-10-12'  # the Founding Deeds sale
+PATIENCE = 15 * 60  # seconds one request may spend waiting out "too many requests" before we give up
 UA = {'user-agent': 'yield-fields-dashboard/1.0 (+https://github.com)', 'content-type': 'application/json'}
 
-# Contracts on Robinhood Chain (chain id 4663). The first five are listed on
-# yieldfields.fun/docs/reference/official-links-and-contracts; the rest come from the
+# Contracts on Robinhood Chain (chain id 4663). The game's own contracts are listed on
+# docs.yieldfields.fun/reference/official-links-and-contracts; the rest come from the
 # contract map in the yieldfields.fun app code and from the events themselves.
 A = {
     'deeds': '0x231142e88f523b0a4f46d2d79faab2ce1828e43a',
@@ -46,10 +50,14 @@ A = {
     'roysplit': '0x9385c389aeddf32eae210db8879858a6fd661a3d',
     'safe': '0xeaa5e5e5e29c0a8695795fa9c65615437f92d7ef',
     'team': '0x313a7ddc27d2329d27c6131bef3dcfe6c6d9742a',
+    'market': '0xb3af331f4b7150642aca934f98266354315accf4',
+    'usdg': '0x5fc5360d0400a0fd4f2af552add042d716f1d168',
     'yfowner': '0x93f0494af1d071d85b31ee41f6eba51a2c52dbae',
     'poolmanager': '0x8366a39cc670b4001a1121b8f6a443a643e40951',
     'router': '0x204faca1764b154221e35c0d20abb3c525710498',
 }
+# The wallet that received item royalties until they were switched to the team wallet (Nov 3 to Dec 7)
+FIRST_ROYALTY_WALLET = '0x1e66eec5e127259e3da6260e9f4a900ddc0b9d2f'
 POOL_ID = '0x95e6a0b5dec1f0a5c8d5b84ae746a8bd5b01008ea662459accf1f8c7c4da391d'
 
 # keccak-256 of the event signatures (from the ABIs in the yieldfields.fun app code)
@@ -84,7 +92,17 @@ T = {
     'DeedStaked': '0xf52436697909c0d99cbc100aea66e6d167b0e1049ed86ff4cf73adb55f50deae',
     'DeedUnstaked': '0xa2d3ee6f70a83d18a6bbbc65af1038c74ed0f62349f60b25070dd0ba51643ea9',
     'TruffleClaimed': '0x9b01158d4bc10c112ba32b5240cda97e49e2eb86021f03f6a0f460342ac4dfda',
+    'Transfer': '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
 }
+
+
+def as_topic(address):
+    return '0x' + address[2:].rjust(64, '0')
+
+
+# Item trades pay their 5% royalty in USDG straight to the team wallet, a few cents to a few dollars
+# at a time. Anything this large is the team moving its own money, not a royalty.
+MAX_ROYALTY_USDG = 1000
 # Where to read logs: (name, address, topics filter, first block).
 # The public RPC allows up to 10M blocks per request for an address with at most one topic per
 # position, but only 100k blocks when a position lists several topics, so we read every event of
@@ -100,7 +118,10 @@ SOURCES = [
     ('roysplit', A['roysplit'], [], 124_000_000),
     ('safe', A['safe'], [], 124_000_000),
     ('truffle', A['truffle'], [], 124_000_000),
+    ('items_old', A['usdg'], [T['Transfer'], None, as_topic(FIRST_ROYALTY_WALLET)], 103_262_930),
+    ('items', A['usdg'], [T['Transfer'], None, as_topic(A['team'])], 103_262_930),
 ]
+NOT_LIVE = ('deeds', 'items_old')  # finished: the page does not need to look for new events there
 PACKS = ['bronze', 'silver', 'gold', 'platinum', 'diamond']
 
 # Selectors for the few contract reads we make at the end of a build
@@ -117,23 +138,34 @@ SEL = {
 _last = [0.0]
 
 
-def http_json(url, body=None, retries=6, gap=0.12):
+def http_json(url, body=None, patience=PATIENCE, gap=0.2):
+    """GET or POST JSON. Waits and tries again when the server is busy.
+
+    The public RPC answers "429 Too Many Requests" for minutes at a time to addresses that many
+    people share, and GitHub's runners are exactly that, so this waits up to `patience` seconds.
+    """
     data = json.dumps(body).encode() if body is not None else None
-    for attempt in range(retries):
-        wait = _last[0] + gap - time.time()
-        if wait > 0:
-            time.sleep(wait)
+    give_up, attempt = time.time() + patience, 0
+    while True:
+        time.sleep(max(0, _last[0] + gap - time.time()))
         _last[0] = time.time()
         req = urllib.request.Request(url, data=data, headers=UA)
         try:
             with urllib.request.urlopen(req, timeout=90) as r:
                 return json.load(r)
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as e:
-            code = getattr(e, 'code', None)
-            if attempt < retries - 1 and (code is None or code in (408, 425, 429, 500, 502, 503, 504)):
-                time.sleep(min(30, 2 ** attempt))
-                continue
-            raise
+        except urllib.error.HTTPError as e:
+            if e.code not in (408, 425, 429, 500, 502, 503, 504):
+                raise
+            err, hint = e, e.headers.get('Retry-After') or ''
+        except (OSError, http.client.HTTPException, json.JSONDecodeError) as e:
+            err, hint = e, ''
+        wait = int(hint) if hint.isdigit() else min(60, 2 ** attempt) + random.random()
+        attempt += 1
+        if time.time() + wait > give_up:
+            raise err
+        if attempt > 3:
+            print(f'  {err}: waiting {wait:.0f}s (try {attempt})', file=sys.stderr)
+        time.sleep(wait)
 
 
 def rpc(method, params):
@@ -144,22 +176,24 @@ def rpc(method, params):
 
 
 def get_logs(address, topics, fb, tb):
-    """All logs for address/topics in [fb, tb], walking in chunks and splitting a chunk when the RPC refuses it."""
-    out, cur, chunk = [], fb, 4_000_000
+    """All logs for address/topics in [fb, tb], walking in chunks and using smaller ones where the RPC refuses."""
+    out, cur, chunk, cap = [], fb, 4_000_000, 8_000_000
     while cur <= tb:
         end = min(tb, cur + chunk - 1)
         try:
             part = rpc('eth_getLogs', [{'address': address, 'topics': topics, 'fromBlock': hex(cur), 'toBlock': hex(end)}])
         except RuntimeError as e:
             msg = str(e).lower()
-            if chunk > 1000 and ('exceeds limit' in msg or 'narrow the block range' in msg or 'too many' in msg):
+            too_big = ('exceeds limit', 'narrow the block range', 'too many', 'timed out')
+            if chunk > 1000 and any(m in msg for m in too_big):
                 chunk //= 4
+                cap = chunk * 2  # busy contract: do not grow back to the size that failed
                 continue
             raise
         out.extend(part)
         cur = end + 1
-        if len(part) < 2500 and chunk < 8_000_000:
-            chunk *= 2
+        if len(part) < 2500:
+            chunk = min(cap, chunk * 2)
     out.sort(key=lambda l: (int(l['blockNumber'], 16), int(l['logIndex'], 16)))
     return out
 
@@ -270,7 +304,7 @@ def main():
             'buyback_n', 'buyback_eth', 'buyback_reward', 'buyback_yield', 'coop_to_truffles', 'coop_to_deeds',
             'backing_players', 'deed_burns', 'deed_burn_eth', 'windfall_yield', 'coop_claimed_yield',
             'claim_fees_yield', 'truffle_claimed_yield', 'deeds_staked', 'deeds_unstaked',
-            'mint_qty', 'mint_paid', 'cornhub_funded', 'cornhub_withdrawn']
+            'mint_qty', 'mint_paid', 'cornhub_funded', 'cornhub_withdrawn', 'items_usdg', 'market_usdg']
     for t in PACKS:
         cols += ['packs_eth_' + t, 'packs_qty_' + t]
     rows = [{'date': k, **{c: 0 for c in cols}, 'price_eth': None} for k in dates]
@@ -423,6 +457,11 @@ def main():
     for l in logs['truffle']:
         if l['topics'][0] == T['TruffleClaimed']:
             row(l)['truffle_claimed_yield'] += eth(words(l)[0])
+    # ---- 5% on item trades and on the Fertilizer marketplace, paid in USDG to the team wallet
+    for l in logs['items_old'] + logs['items']:
+        sender, usdg = addr(l['topics'][1]), words(l)[0] / 10 ** 6
+        if sender != FIRST_ROYALTY_WALLET and usdg < MAX_ROYALTY_USDG:
+            row(l)['market_usdg' if sender == A['market'] else 'items_usdg'] += usdg
     for l in logs['deeds']:
         w = words(l)
         r = row(l)
@@ -474,6 +513,7 @@ def main():
         'staking_eth': bal(A['staking']),
         'team_eth': bal(A['team']),
         'team_yield': yield_bal(A['team']),
+        'safe_yield': yield_bal(A['safe']),
         'truffle_yield': yield_bal(A['truffle']),
         'staking_yield': yield_bal(A['staking']),
         'pool_yield': yield_bal(A['poolmanager']),
@@ -546,7 +586,8 @@ def main():
     write('contracts', [{'name': n, 'role': r, 'address': A[k]} for k, n, r in CONTRACTS], meta_common)
     chain = {
         'rpc': RPC, 'end_block': latest, 'end_ts': end_ts, 'pool_id': POOL_ID, 'addresses': A, 'topics': T,
-        'sources': [{'name': n, 'address': a_, 'topics': tp} for n, a_, tp, _ in SOURCES if n != 'deeds'],
+        'sources': [{'name': n, 'address': a_, 'topics': tp} for n, a_, tp, _ in SOURCES if n not in NOT_LIVE],
+        'max_royalty_usdg': MAX_ROYALTY_USDG,
         'fee_destination': fee_dest[-1][1], 'last_day_start_block': starts[-1], 'last_day': dates[-1],
         # who was active on the (partial) last day, so the page can keep counting unique players live
         'last_day_players': sorted(day_players[-1]), 'last_day_buyers': sorted(day_buyers[-1]),
@@ -558,18 +599,19 @@ def main():
 
 CONTRACTS = [
     ('cornhub', 'The Cornhub', 'Sells seed packs and Truffle Pigs; buys crops back (Broker pays ETH, Farmer pays $YIELD)'),
-    ('vault', 'Farmers Co-op (buyback vault)', 'Collects Co-op Dues and its share of taxes and royalties; buys $YIELD every day'),
+    ('vault', 'Farmers Co-op (buyback vault)', 'Collects Co-op Dues and its share of taxes and royalties; buys $YIELD every day and burns 10% of it'),
     ('staking', 'Deed staking', 'Staked deeds, Fert Decks and the Root Cellars (ETH backing paid out when a deed is burned)'),
-    ('yield', '$YIELD token', 'ERC-20, 100,000,000 supply, minted once'),
+    ('yield', '$YIELD token', 'ERC-20; 100,000,000 minted once, and the Co-op burns some of it every day'),
     ('hook', '$YIELD pool hook', 'Uniswap v4 hook on the official YIELD/ETH pool; takes the buy and sell taxes'),
     ('poolmanager', 'Uniswap v4 PoolManager', 'Holds the YIELD/ETH pool (pool id ' + POOL_ID + ')'),
     ('taxsplit', 'Tax splitter', 'Splits the base $YIELD taxes: 55% Co-op, 35% deeds, 10% team'),
-    ('roysplit', 'Royalty splitter', 'Splits the 5% NFT royalty: 2.25% Co-op, 2.25% deeds, 0.5% team'),
-    ('safe', 'Co-op Safe', 'Multisig that received the launch tax (60% kept for the Co-op, 40% sent to the deeds)'),
+    ('roysplit', 'Royalty splitter', 'Splits the 5% royalty on Founding Deed sales: 2.25% Co-op, 2.25% deeds, 0.5% team'),
+    ('safe', 'Treasury Safe', 'Multisig that got the launch tax (40% passed on to the deeds, 60% kept for the Co-op) and holds the Treasury $YIELD'),
     ('truffle', 'Truffle Pool', 'Pays the daily truffle rewards in $YIELD'),
     ('deeds', 'Founding Deeds', 'The 3,333 deed NFTs and their October sale'),
     ('items', 'Yield Fields items', 'In-game items exported as NFTs'),
-    ('team', 'Team wallet', 'Receives the team share of taxes and royalties; holds exactly 10M $YIELD, the Treasury allocation in the docs'),
+    ('market', 'Marketplace', 'Players sell Fertilizer to each other for USDG; 5% of each sale goes to the team wallet'),
+    ('team', 'Team wallet', 'Receives the team share of taxes and deed royalties, and the 5% on item and Fertilizer sales'),
 ]
 
 NAMES = {

@@ -2,26 +2,38 @@ name: Update data
 
 on:
   schedule:
-    - cron: '23 0 * * *'   # every day at 00:23 UTC, right after the UTC day ends
-  workflow_dispatch:        # lets you run it by hand from the Actions tab
+    - cron: '23 */6 * * *'   # four times a day (GitHub often starts these an hour or more late)
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+  push:                       # and right after a change to the builder itself
+    branches: [main]
+    paths: ['scripts/**', '.github/workflows/update-data.yml']
+  pull_request:               # on a pull request it only tries the build and saves nothing
+    paths: ['scripts/**', '.github/workflows/update-data.yml']
 
 permissions:
   contents: write
 
+concurrency:
+  group: update-data-${{ github.ref }}   # never two updates at the same time
+
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 60       # the builder waits when the chain's public RPC asks callers to slow down
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      - uses: actions/checkout@v5
       - name: Rebuild data/ from Robinhood Chain
-        run: python scripts/build_data.py
+        run: python3 scripts/build_data.py
       - name: Commit if anything changed
+        if: github.event_name != 'pull_request'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/*.json
-          git diff --cached --quiet || git commit -m "Update data from Robinhood Chain"
-          git push
+          git diff --cached --quiet && exit 0
+          git commit -m "Update data from Robinhood Chain"
+          for try in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            sleep 10
+          done
+          exit 1

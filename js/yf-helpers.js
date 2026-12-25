@@ -1,7 +1,8 @@
 // Formatting and chart helpers (d3 v7). Charts follow one set of specs: bars at most 24px wide with a
 // 4px rounded data end and square at the baseline, a 2px surface gap between stacked segments,
-// 2px lines with a ringed end dot, solid hairline grid, a hover tooltip on every chart and a
-// "Show the numbers" table under each chart so no value depends on hovering.
+// 2px lines with a ringed end dot, solid hairline grid, a tooltip on every mark (mouse, touch or keyboard:
+// one tab stop per chart, then the arrow keys) and a "Show the numbers" table under each chart, so no value
+// depends on hovering. Nothing moves by itself.
 (function () {
   const MS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const P = (s) => new Date(String(s).slice(0, 10) + 'T00:00:00Z');
@@ -58,6 +59,28 @@
     pct(v, d) { return ok(v) ? (v * 100).toFixed(d == null ? 0 : d) + '%' : '—'; },
     signedPct(v) { if (!ok(v)) return '—'; const r = Math.round(v * 100); return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r) + '%'; },
     text(el, s) { el.textContent = s; },
+    // what a screen reader says for one mark: the tooltip as a sentence
+    say(title, rows) { return title + ': ' + rows.map((r) => r[1] + ' ' + r[2]).join(', '); },
+    // one tab stop per chart: the arrow keys, Home and End move between its marks
+    rove(nodes) {
+      const last = nodes.length - 1;
+      nodes.forEach((node, i) => {
+        node.setAttribute('tabindex', i === last ? 0 : -1);
+        node.addEventListener('keydown', (ev) => {
+          const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: last }[ev.key];
+          if (to == null) return;
+          ev.preventDefault();
+          if (!nodes[to]) return;
+          nodes.forEach((m, j) => m.setAttribute('tabindex', j === to ? 0 : -1));
+          nodes[to].focus();
+        });
+      });
+    },
+    // dark or white text, whichever reads better on this fill
+    inkOn(el) {
+      const [r, g, b] = (getComputedStyle(el).fill.match(/[\d.]+/g) || [0, 0, 0]).map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2 ? 'dark' : 'light';
+    },
 
     tip(el) {
       let t = el.querySelector(':scope > .yf-tip');
@@ -98,7 +121,7 @@
       return `M${x},${y}H${x + w}V${y + h}H${x}Z`;
     },
     xLabels(rows, key, width, fmt, every) {
-      const n = Math.max(1, every || Math.ceil(rows.length * 48 / Math.max(1, width)));
+      const n = Math.max(1, every || Math.ceil(rows.length * 58 / Math.max(1, width)));
       return (d, i) => (i % n === 0 ? fmt(d) : '');
     },
 
@@ -107,7 +130,7 @@
       const rows = o.rows, W = Math.max(300, el.clientWidth || 640), Hh = o.height || 260;
       el.replaceChildren();
       if (!rows.length) { const p = document.createElement('p'); p.className = 'yf-note'; p.textContent = 'No data yet.'; el.appendChild(p); return; }
-      const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${Hh}`).attr('height', Hh).attr('role', 'img').attr('aria-label', o.aria);
+      const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${Hh}`).attr('height', Hh).attr('role', 'group').attr('aria-label', o.aria);
       const pos = o.series.filter((s) => !s.neg), neg = o.series.filter((s) => s.neg);
       const maxP = d3.max(rows, (r) => d3.sum(pos, (s) => num(r[s.key]))) || 0;
       const maxN = d3.max(rows, (r) => d3.sum(neg, (s) => num(r[s.key]))) || 0;
@@ -148,15 +171,16 @@
       if (neg.length) svg.append('line').attr('class', 'yf-baseline').attr('x1', ml).attr('x2', W - 4).attr('y1', y(0)).attr('y2', y(0));
       else svg.append('line').attr('class', 'yf-baseline').attr('x1', ml).attr('x2', W - 4).attr('y1', Hh - 24).attr('y2', Hh - 24);
       const tip = H.tip(el);
-      svg.append('g').selectAll(null).data(rows).join('rect')
+      const marks = svg.append('g').selectAll(null).data(rows).join('rect').attr('class', 'yf-mark')
         .attr('x', (r) => x(r[o.x]) - x.step() * x.paddingInner() / 2).attr('width', x.step()).attr('y', 0).attr('height', Hh - 24)
-        .attr('fill', 'transparent').attr('tabindex', 0).attr('aria-label', (r) => o.tipTitle(r))
+        .attr('fill', 'transparent').attr('role', 'img').attr('aria-label', (r) => H.say(o.tipTitle(r), o.tipRows(r)))
         .on('pointermove focus', function (ev, r) {
           hover.attr('x', x(r[o.x]) - x.step() * x.paddingInner() / 2).attr('opacity', 1);
           const [px, py] = ev.type === 'focus' ? [x(r[o.x]), 40] : d3.pointer(ev, el);
           tip.show(px, py, o.tipTitle(r), o.tipRows(r));
         })
         .on('pointerleave blur', () => { hover.attr('opacity', 0); tip.hide(); });
+      H.rove(marks.nodes());
     },
 
     // lines on a daily axis with a crosshair; null values break a line
@@ -164,7 +188,7 @@
       const rows = o.rows, W = Math.max(300, el.clientWidth || 640), Hh = o.height || 240;
       el.replaceChildren();
       if (!rows.length) { const p = document.createElement('p'); p.className = 'yf-note'; p.textContent = 'No data yet.'; el.appendChild(p); return; }
-      const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${Hh}`).attr('height', Hh).attr('role', 'img').attr('aria-label', o.aria);
+      const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${Hh}`).attr('height', Hh).attr('role', 'group').attr('aria-label', o.aria);
       const vals = rows.flatMap((r) => o.series.map((s) => r[s.key])).filter(ok);
       const y = d3.scaleLinear().domain([0, d3.max(vals) || 1]).nice(5).range([Hh - 24, 10]);
       const ticks = y.ticks(5);
@@ -175,7 +199,7 @@
         .call(d3.axisLeft(y).tickValues(ticks).tickFormat(o.yFmt).tickSize(-(W - ml - 4)).tickPadding(8))
         .call((g) => g.select('.domain').remove());
       svg.append('g').attr('class', 'yf-xaxis').attr('transform', `translate(0,${Hh - 24})`)
-        .call(d3.axisBottom(x).tickSize(0).tickPadding(8).tickFormat(H.xLabels(rows, o.x, W - ml, o.xFmt)))
+        .call(d3.axisBottom(x).tickSize(0).tickPadding(8).tickFormat(H.xLabels(rows, o.x, W - ml - endPad, o.xFmt)))
         .call((g) => g.select('.domain').remove());
       svg.append('line').attr('class', 'yf-baseline').attr('x1', ml).attr('x2', W - 4).attr('y1', Hh - 24).attr('y2', Hh - 24);
       const cross = svg.append('line').attr('class', 'yf-cross').attr('y1', 8).attr('y2', Hh - 24).attr('opacity', 0);
@@ -191,15 +215,16 @@
       }
       const tip = H.tip(el);
       const step = rows.length > 1 ? x.step() : W;
-      svg.append('g').selectAll(null).data(rows).join('rect')
+      const marks = svg.append('g').selectAll(null).data(rows).join('rect').attr('class', 'yf-mark')
         .attr('x', (r) => x(r[o.x]) - step / 2).attr('width', step).attr('y', 0).attr('height', Hh - 24).attr('fill', 'transparent')
-        .attr('tabindex', 0).attr('aria-label', (r) => o.tipTitle(r))
+        .attr('role', 'img').attr('aria-label', (r) => H.say(o.tipTitle(r), o.tipRows(r)))
         .on('pointermove focus', function (ev, r) {
           cross.attr('x1', x(r[o.x])).attr('x2', x(r[o.x])).attr('opacity', 1);
           const [px, py] = ev.type === 'focus' ? [x(r[o.x]), 40] : d3.pointer(ev, el);
           tip.show(px, py, o.tipTitle(r), o.tipRows(r));
         })
         .on('pointerleave blur', () => { cross.attr('opacity', 0); tip.hide(); });
+      H.rove(marks.nodes());
     },
 
     // one whole split into parts: a 28px bar, shares printed inside when they fit, names in the legend
@@ -207,32 +232,34 @@
       el.replaceChildren();
       const total = d3.sum(o.parts, (p) => num(p.value));
       const W = Math.max(300, el.clientWidth || 640), Hh = 28;
-      const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${Hh}`).attr('height', Hh).attr('role', 'img').attr('aria-label', o.aria);
+      const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${Hh}`).attr('height', Hh).attr('role', 'group').attr('aria-label', o.aria);
       const parts = o.parts.filter((p) => num(p.value) > 0);
       let x0 = 0;
-      const tip = H.tip(el);
-      parts.forEach((p, i) => {
+      const tip = H.tip(el), marks = [];
+      parts.forEach((p) => {
         const w = (num(p.value) / (total || 1)) * (W - GAP * (parts.length - 1));
-        const g = svg.append('g').attr('tabindex', 0).attr('aria-label', `${p.name}: ${o.fmt(p.value)} (${H.pct(p.value / total, 1)})`);
-        g.append('rect').attr('x', x0).attr('y', 0).attr('width', Math.max(0, w)).attr('height', Hh).attr('rx', 4).style('fill', p.color);
+        const g = svg.append('g').attr('class', 'yf-mark yf-seg').attr('role', 'img').attr('aria-label', `${p.name}: ${o.fmt(p.value)}, ${H.pct(p.value / total, 1)} of the total`);
+        marks.push(g.node());
+        const rect = g.append('rect').attr('x', x0).attr('y', 0).attr('width', Math.max(0, w)).attr('height', Hh).attr('rx', 4).style('fill', p.color);
         const share = H.pct(p.value / total, p.value / total < 0.1 ? 1 : 0);
         const tw = H.measure(svg, [share]);
-        if (tw + 16 < w) g.append('text').attr('class', 'yf-seg-label' + (p.dark ? ' yf-seg-dark' : '')).attr('x', x0 + 8).attr('y', Hh / 2 + 4.5).text(share);
+        if (tw + 16 < w) g.append('text').attr('class', 'yf-seg-label' + (H.inkOn(rect.node()) === 'dark' ? ' yf-seg-dark' : '')).attr('x', x0 + 8).attr('y', Hh / 2 + 4.5).text(share);
         g.on('pointermove focus', (ev) => {
           const [px, py] = ev.type === 'focus' ? [x0 + w / 2, 14] : d3.pointer(ev, el);
           tip.show(px, py + 20, p.name, [[p.color, o.fmt(p.value), H.pct(p.value / total, 1) + ' of the total']]);
         }).on('pointerleave blur', () => tip.hide());
         x0 += w + GAP;
       });
+      H.rove(marks);
     },
 
-    // plain table, used for the "Show the numbers" views
+    // plain table, used for the "Show the numbers" views; with cards: true every row becomes a small card on phones
     table(el, o) {
       el.replaceChildren();
       const wrap = document.createElement('div'); wrap.className = 'yf-tablewrap';
-      const t = document.createElement('table'); t.className = 'yf-table';
+      const t = document.createElement('table'); t.className = 'yf-table' + (o.cards ? ' yf-cards' : '');
       const thead = document.createElement('thead'), tr = document.createElement('tr');
-      for (const c of o.columns) { const th = document.createElement('th'); th.textContent = c.label; if (c.wrap) th.className = 'yf-wrap'; else if (c.left) th.className = 'yf-left'; tr.appendChild(th); }
+      for (const c of o.columns) { const th = document.createElement('th'); th.scope = 'col'; th.textContent = c.label; if (c.wrap) th.className = 'yf-wrap'; else if (c.left) th.className = 'yf-left'; tr.appendChild(th); }
       thead.appendChild(tr); t.appendChild(thead);
       const tb = document.createElement('tbody');
       for (const r of o.rows) {
@@ -243,6 +270,7 @@
           if (c.wrap) td.className = 'yf-wrap'; else if (c.left) td.className = 'yf-left';
           const v = c.fmt ? c.fmt(r[c.key], r) : r[c.key];
           if (v instanceof Node) td.appendChild(v); else td.textContent = v == null ? '' : String(v);
+          if (o.cards) td.dataset.label = td.textContent ? c.label : '';
           row.appendChild(td);
         }
         tb.appendChild(row);
