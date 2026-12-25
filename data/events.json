@@ -2,43 +2,68 @@
  "rows": [
   {
    "date": "2026-10-12",
-   "what": "Founding Deeds sale (Oct 12–13): 2,338 guaranteed-whitelist deeds at 0.1 ETH, then a Dutch auction that sold 975 deeds at a final price of 0.9997 ETH; 20 more were kept by the team. The sale raised 1,208.5 ETH, all of it since withdrawn from the contract.",
+   "what": "Founding Deeds sale, Oct 12 and 13: 2,338 guaranteed-whitelist deeds at 0.1 ETH, then a Dutch auction that sold 975 deeds at a final price of 0.9997 ETH. The team kept the other 20. The sale raised 1,208.5 ETH, all of it paid out to the team wallet.",
    "source": "on-chain"
   },
   {
    "date": "2026-11-01",
-   "what": "Deed staking contract deployed; Phase 1 deeds open on Nov 3, a Fert Deck costs 0.01 ETH (paid into the Root Cellars).",
+   "what": "Deed staking contract deployed. Phase 1 deeds open on Nov 3; a Fert Deck costs 0.01 ETH, paid into the Root Cellars.",
    "source": "patch notes v1.0"
   },
   {
    "date": "2026-11-20",
-   "what": "Seed packs go on sale at The Cornhub, 0.005 to 0.25 ETH.",
+   "what": "Seed packs go on sale at The Cornhub, from 0.005 to 0.25 ETH.",
    "source": "on-chain"
   },
   {
    "date": "2026-11-27",
-   "what": "Truffle Pig sales open at 0.01 ETH. $YIELD pool created on Uniswap v4 with 80M $YIELD single-sided; the Co-op vault, splitters and Co-op Safe go live.",
+   "what": "Truffle Pigs go on sale at 0.01 ETH. The $YIELD pool is created on Uniswap v4 with 80M $YIELD, and the Co-op vault, the splitters and the Treasury Safe go live.",
    "source": "patch notes v1.0.1 and on-chain"
   },
   {
+   "date": "2026-12-01",
+   "what": "The team wallet sends 181 ETH, about $300K, to the Farmers Co-op as its launch seed.",
+   "source": "on-chain"
+  },
+  {
    "date": "2026-12-02",
-   "what": "Launch at 14:00 UTC: farming, selling, truffles and $YIELD trading open. A launch tax on buys runs for 6 hours (90% falling to 2%). The Co-op starts buying $YIELD at 20:00 UTC, 3% of its fund a day. Its launch seed, about 181 ETH (~$300K, the docs' day-one amount), arrived as a plain transfer with no event.",
+   "what": "Launch at 14:00 UTC: farming, selling, truffles and $YIELD trading open. A launch tax on buys runs for 6 hours, from 90% down to 2%. The Co-op starts buying $YIELD at 20:00 UTC, 3% of its fund a day.",
    "source": "patch notes v1.1 and on-chain"
   },
   {
    "date": "2026-12-04",
-   "what": "Truffle payouts raised to 25% of the Truffle Pool a day; the Co-op's daily spend goes from 3% to 4%.",
+   "what": "Truffle payouts rise to 25% of the Truffle Pool a day, and the Co-op’s daily spend goes from 3% to 4% of its fund.",
    "source": "patch notes v1.1.3 and on-chain"
   },
   {
    "date": "2026-12-08",
-   "what": "The team says the launch fell short of what players expected (fees too high, farming loop unfinished) and announces fee cuts.",
+   "what": "The team says the launch fell short of what players expected and announces fee cuts.",
    "source": "news: BlockchainGamer.biz, EGamers"
   },
   {
    "date": "2026-12-11",
-   "what": "The Big Grow, part 1: Co-op Dues cut to 3% (Farmer) and 6% (Broker); packs are worth 100% of their price on average; the Co-op spends 6.9% of its fund a day; crops grow in 2 to 24 hours.",
+   "what": "The Big Grow, part 1: Co-op Dues are cut to 3% (Farmer) and 6% (Broker), packs are worth 100% of their price on average, and the Co-op spends 6.9% of its fund a day.",
    "source": "patch notes v1.2 and on-chain"
+  },
+  {
+   "date": "2026-12-18",
+   "what": "The Big Grow, part 2: $YIELD taxes fall to 1% on buys and 2% on sells, 10% at most during heavy selling (before: 2%, 3% and 20%). The Co-op starts to burn 10% of every buy; the rest goes 63% to truffles and 27% to deeds.",
+   "source": "patch notes v1.3 and on-chain"
+  },
+  {
+   "date": "2026-12-21",
+   "what": "20M $YIELD moves from the Uniswap pool to the Treasury Safe at 16:02 UTC, and the team wallet’s 10M follows at 16:36. The docs keep the 20M for community rewards and say it is never sold.",
+   "source": "on-chain and docs"
+  },
+  {
+   "date": "2026-12-23",
+   "what": "The marketplace opens with Fertilizer, priced in USDG. The seller gets 95%; the other 5% goes to the team wallet, which the docs call the Treasury here.",
+   "source": "patch notes v1.3.2 and on-chain"
+  },
+  {
+   "date": "2026-12-24",
+   "what": "Players can pick Steady, Balanced or Risky odds for a pack, and a pack has 8 possible crops instead of 6. The 10% claim fee on Co-op Rewards now goes to other active deed holders.",
+   "source": "patch notes v1.4.0"
   }
  ],
  "meta": {

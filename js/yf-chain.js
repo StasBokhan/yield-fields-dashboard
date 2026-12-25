@@ -1,18 +1,22 @@
 // Live data for the Yield Fields page, read straight from Robinhood Chain in the browser.
 //
-// data/ holds a snapshot built by scripts/build_data.py (normally once a day by the GitHub Action).
+// data/ holds a snapshot built by scripts/build_data.py (every few hours by the GitHub Action).
 // This file reads every game event that happened after the snapshot's last block through the public
 // Robinhood Chain RPC, decodes it exactly like the Python builder does, and adds it to the daily rows.
 // It also reads current balances and settings from the contracts, the pool price and liquidity from
 // DexScreener, and the current ETH price from DefiLlama.
 (function () {
-  const TIMEOUT_MS = 25000;
+  const TIMEOUT_MS = 40000;
+  // The public RPC limits how often it can be asked, and its "too many requests" answer carries a broken
+  // CORS header, so the browser only sees a failed request. Both cases mean the same: wait and ask again.
+  const WAITS = [1000, 2000, 4000, 8000, 15000, 20000, 30000];
+  const SPAN = 400000;  // blocks per question, about 13 hours; all sources go into one request
   const DEX = 'https://api.dexscreener.com/latest/dex/pairs/robinhood/';
   const ETH_PRICE = 'https://coins.llama.fi/prices/current/coingecko:ethereum';
   const PACKS = ['bronze', 'silver', 'gold', 'platinum', 'diamond'];
   const SEL = {
     balanceOf: '0x70a08231', farmerFeeBps: '0xc582c6f7', marketFeeBps: '0x3f5c3e87', sellTaxBps: '0xcffd129c',
-    releaseRateBps: '0x174cf404', totalSupply: '0x18160ddd'
+    releaseRateBps: '0x174cf404', totalSupply: '0x18160ddd', fees: '0x9af1d35a', trufflePigFee: '0x7a9f9546'
   };
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -23,66 +27,56 @@
     const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
     try {
       const res = await fetch(url, Object.assign({ signal: ctl.signal, cache: 'no-store' }, opts || {}));
-      if (!res.ok) throw new Error(url.split('?')[0] + ': HTTP ' + res.status);
+      if (!res.ok) {
+        const e = new Error(url.split('?')[0] + ': HTTP ' + res.status);
+        e.final = res.status >= 400 && res.status < 500 && ![408, 425, 429].includes(res.status);
+        throw e;
+      }
       return await res.json();
     } finally {
       clearTimeout(timer);
     }
   }
 
+  // calls: [[method, params], ...] sent as one request; answers come back in the same order as {result} or {error}
   function makeRpc(url) {
-    let id = 0;
-    async function call(method, params) {
+    return async function ask(calls) {
+      const body = JSON.stringify(calls.map(([method, params], i) => ({ jsonrpc: '2.0', id: i + 1, method, params })));
       for (let attempt = 0; ; attempt++) {
         try {
-          const out = await fetchJson(url, {
-            method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params })
-          });
-          if (out.error) { const e = new Error(method + ': ' + out.error.message); e.rpc = true; throw e; }
-          return out.result;
+          const out = await fetchJson(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+          if (!Array.isArray(out)) throw new Error((out && out.error && out.error.message) || 'unexpected answer');
+          const byId = new Map(out.map((r) => [r.id, r]));
+          return calls.map((_, i) => byId.get(i + 1) || { error: { message: 'no answer' } });
         } catch (e) {
-          if (e.rpc || attempt >= 3) throw e;
-          await sleep(600 * 2 ** attempt);
+          if (e.final || attempt >= WAITS.length) throw e;
+          await sleep(WAITS[attempt] * (0.8 + Math.random() * 0.4));
         }
       }
-    }
-    async function batch(calls) {
-      try {
-        const out = await fetchJson(url, {
-          method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(calls.map(([method, params], i) => ({ jsonrpc: '2.0', id: i + 1, method, params })))
-        });
-        if (!Array.isArray(out)) throw new Error('batch not supported');
-        const byId = new Map(out.map((r) => [r.id, r]));
-        return calls.map((_, i) => { const r = byId.get(i + 1); return r && !r.error ? r.result : null; });
-      } catch (e) {
-        const res = [];
-        for (const [method, params] of calls) { try { res.push(await call(method, params)); } catch (err) { res.push(null); } }
-        return res;
-      }
-    }
-    return { call, batch };
+    };
   }
 
-  // every log in [fb, tb]; splits the range in two whenever the RPC says it is too big
-  async function getLogs(rpc, address, topics, fb, tb) {
-    const out = [];
-    const todo = [[fb, tb]];
+  // every log of every source in [fb, tb]; halves a range when the RPC says it is too big
+  async function readLogs(ask, sources, fb, tb) {
+    const out = {};
+    for (const s of sources) out[s.name] = [];
+    const todo = [];
+    for (let a = fb; a <= tb; a += SPAN) for (const s of sources) todo.push({ s, a, b: Math.min(tb, a + SPAN - 1), tries: 0 });
     while (todo.length) {
-      const [a, b] = todo.pop();
-      try {
-        const part = await rpc.call('eth_getLogs', [{ address, topics, fromBlock: hex(a), toBlock: hex(b) }]);
-        for (const l of part) out.push(l);
-      } catch (e) {
-        const m = String(e.message).toLowerCase();
-        if (b > a && (m.includes('exceeds limit') || m.includes('narrow') || m.includes('too many') || m.includes('range'))) {
-          const mid = Math.floor((a + b) / 2);
-          todo.push([mid + 1, b], [a, mid]);
-        } else throw e;
-      }
+      const now = todo.splice(0, sources.length);
+      const res = await ask(now.map(({ s, a, b }) => ['eth_getLogs', [{ address: s.address, topics: s.topics, fromBlock: hex(a), toBlock: hex(b) }]]));
+      let pause = false;
+      now.forEach((job, i) => {
+        if (Array.isArray(res[i].result)) { for (const l of res[i].result) out[job.s.name].push(l); return; }
+        const err = res[i].error || {}, msg = String(err.message || 'no answer');
+        if (err.code !== 429 && job.b > job.a && /exceeds|narrow|range|too (many|large|big)|timed out/i.test(msg)) {
+          const mid = Math.floor((job.a + job.b) / 2);
+          todo.push(Object.assign({}, job, { b: mid }), Object.assign({}, job, { a: mid + 1 }));
+        } else if (++job.tries < 5) { todo.push(job); pause = true; } else throw new Error(job.s.name + ' logs: ' + msg);
+      });
+      if (pause) await sleep(3000);
     }
-    out.sort((x, y) => (parseInt(x.blockNumber, 16) - parseInt(y.blockNumber, 16)) || (parseInt(x.logIndex, 16) - parseInt(y.logIndex, 16)));
+    for (const k of Object.keys(out)) out[k].sort((x, y) => (parseInt(x.blockNumber, 16) - parseInt(y.blockNumber, 16)) || (parseInt(x.logIndex, 16) - parseInt(y.logIndex, 16)));
     return out;
   }
 
@@ -101,7 +95,7 @@
     'split_team', 'split_coop', 'split_deeds', 'roy_team', 'roy_coop', 'roy_deeds', 'safe_to_deeds', 'safe_other_out',
     'buyback_n', 'buyback_eth', 'buyback_reward', 'buyback_yield', 'coop_to_truffles', 'coop_to_deeds', 'backing_players',
     'deed_burns', 'deed_burn_eth', 'windfall_yield', 'coop_claimed_yield', 'claim_fees_yield', 'truffle_claimed_yield',
-    'deeds_staked', 'deeds_unstaked', 'mint_qty', 'mint_paid', 'cornhub_funded', 'cornhub_withdrawn']
+    'deeds_staked', 'deeds_unstaked', 'mint_qty', 'mint_paid', 'cornhub_funded', 'cornhub_withdrawn', 'items_usdg', 'market_usdg'];
   for (const t of PACKS) NUM_COLS.push('packs_eth_' + t, 'packs_qty_' + t);
 
   // ---------------------------------------------------------------- the live state
@@ -109,7 +103,7 @@
   function create(snap) {
     const chain = snap.chain;
     const A = chain.addresses, T = chain.topics;
-    const rpc = makeRpc(chain.rpc);
+    const ask = makeRpc(chain.rpc);
     const rows = snap.daily.map((r) => Object.assign({}, r));
     const byDate = new Map(rows.map((r) => [r.date, r]));
     const known = new Map(snap.players.map((p) => [p.address, p.first]));
@@ -117,20 +111,23 @@
     let endBlock = chain.end_block, endTs = chain.end_ts;
     let feeDest = chain.fee_destination;
     const lastSets = { date: chain.last_day, players: new Set(chain.last_day_players), buyers: new Set(chain.last_day_buyers) };
-    const tsCache = new Map();
-    const blockTs = async (n) => {
-      if (!tsCache.has(n)) tsCache.set(n, parseInt((await rpc.call('eth_getBlockByNumber', [hex(n), false])).timestamp, 16));
-      return tsCache.get(n);
+    const blockTs = async (blocks) => {
+      const res = await ask(blocks.map((b) => ['eth_getBlockByNumber', [hex(b), false]]));
+      return res.map((r) => { if (!r.result) throw new Error('block time: ' + ((r.error && r.error.message) || 'no answer')); return parseInt(r.result.timestamp, 16); });
     };
-    async function firstBlockAt(t, lo, hi) {
-      let tlo = await blockTs(lo), thi = await blockTs(hi);
-      if (tlo >= t) return lo;
+    // first block at or after time t, between lo (earlier than t) and hi (not earlier): asks for about twenty
+    // blocks around the best guess at once and zooms in, which takes two or three requests
+    async function firstBlockAt(t, lo, tlo, hi, thi) {
       while (hi - lo > 1) {
-        const span = hi - lo, edge = Math.max(1, Math.floor(span / 64));
-        let g = lo + Math.floor((t - tlo) / Math.max(1, thi - tlo) * span);
-        g = Math.min(Math.max(g, lo + edge), hi - edge);
-        const tg = await blockTs(g);
-        if (tg >= t) { hi = g; thi = tg; } else { lo = g; tlo = tg; }
+        const guess = lo + Math.round((t - tlo) / Math.max(1, thi - tlo) * (hi - lo));
+        const probes = new Set();
+        for (let d = 1; d < hi - lo; d *= 4) probes.add(guess - d).add(guess + d);
+        const list = [...probes.add(guess)].filter((x) => x > lo && x < hi).sort((x, y) => x - y);
+        if (!list.length) list.push(Math.floor((lo + hi) / 2));
+        const times = await blockTs(list);
+        for (let i = 0; i < list.length; i++) {
+          if (times[i] < t) { lo = list[i]; tlo = times[i]; } else { hi = list[i]; thi = times[i]; break; }
+        }
       }
       return hi;
     }
@@ -145,31 +142,51 @@
       return r;
     }
 
+    // balances and settings, read in the same request as the newest block
+    const pad = (a) => a.slice(2).padStart(64, '0');
+    const balance = (a) => ['eth_getBalance', [a, 'latest']];
+    const read = (to, sel, arg) => ['eth_call', [{ to, data: sel + (arg ? pad(arg) : '') }, 'latest']];
+    const word = (v, i) => { const h = v && v.length > 2 ? v.slice(2) : ''; const w = h.length <= 64 ? (i ? '' : h) : h.slice(i * 64, i * 64 + 64); return w ? BigInt('0x' + w) : null; };
+    const STATE = [
+      ['cornhub_eth', balance(A.cornhub), E], ['vault_eth', balance(A.vault), E], ['safe_eth', balance(A.safe), E],
+      ['staking_eth', balance(A.staking), E], ['team_eth', balance(A.team), E],
+      ['team_yield', read(A.yield, SEL.balanceOf, A.team), E], ['safe_yield', read(A.yield, SEL.balanceOf, A.safe), E],
+      ['truffle_yield', read(A.yield, SEL.balanceOf, A.truffle), E], ['staking_yield', read(A.yield, SEL.balanceOf, A.staking), E],
+      ['pool_yield', read(A.yield, SEL.balanceOf, A.poolmanager), E], ['yield_supply', read(A.yield, SEL.totalSupply), E],
+      ['farmer_fee_bps', read(A.cornhub, SEL.farmerFeeBps), Number], ['broker_fee_bps', read(A.cornhub, SEL.marketFeeBps), Number],
+      ['pig_fee_eth', read(A.cornhub, SEL.trufflePigFee), E], ['sell_tax_now_bps', read(A.hook, SEL.sellTaxBps), Number],
+      ['coop_release_bps', read(A.vault, SEL.releaseRateBps), Number], ['fees', read(A.hook, SEL.fees), null]
+    ];
+
+    // reads everything first and only then touches the rows, so a failed read changes nothing
     async function refresh() {
-      tsCache.clear();
-      const latestBlock = await rpc.call('eth_getBlockByNumber', ['latest', false]);
-      const latest = parseInt(latestBlock.number, 16), latestTs = parseInt(latestBlock.timestamp, 16);
-      tsCache.set(latest, latestTs);
+      const first = await ask([['eth_getBlockByNumber', ['latest', false]], ...STATE.map((s) => s[1])]);
+      if (!first[0].result) throw new Error('newest block: ' + ((first[0].error && first[0].error.message) || 'no answer'));
+      const latest = parseInt(first[0].result.number, 16), latestTs = parseInt(first[0].result.timestamp, 16);
+      const state = {};
+      STATE.forEach(([key, , f], i) => {
+        const v = first[i + 1].result;
+        if (key === 'fees') ['buy_tax_bps', 'sell_tax_bps', 'max_sell_tax_bps'].forEach((k, j) => { const w = word(v, j); if (w != null) state[k] = Number(w); });
+        else { const w = word(v, 0); if (w != null) state[key] = f(w); }
+      });
       let added = 0;
       if (latest > endBlock) {
         // UTC day boundaries between the last known block and now
-        let d = new Date(Math.floor(endTs / 86400) * 86400 * 1000);
-        let lo = endBlock;
-        const starts = [...dayStarts.entries()].sort((a, b) => a[1] - b[1]);
+        let d = new Date(Math.floor(endTs / 86400) * 86400 * 1000), lo = endBlock, tlo = endTs;
+        const newStarts = [];
         for (;;) {
           d = new Date(d.getTime() + 86400000);
           const t = d.getTime() / 1000;
           if (t > latestTs) break;
-          const key = d.toISOString().slice(0, 10);
-          if (!dayStarts.has(key)) { const b = await firstBlockAt(t, lo, latest); dayStarts.set(key, b); lo = b; }
+          const b = await firstBlockAt(t, lo, tlo, latest, latestTs);
+          newStarts.push([d.toISOString().slice(0, 10), b]); lo = b - 1; tlo = t - 1;
         }
+        const fb = endBlock + 1;
+        const logs = await readLogs(ask, chain.sources, fb, latest);
+
+        for (const [date, b] of newStarts) dayStarts.set(date, b);
         const bounds = [...dayStarts.entries()].sort((a, b) => a[1] - b[1]);
         const dayOf = (block) => { let k = bounds[0][0]; for (const [date, b] of bounds) { if (block >= b) k = date; else break; } return k; };
-        void starts;
-
-        const fb = endBlock + 1;
-        const logs = {};
-        for (const src of chain.sources) logs[src.name] = await getLogs(rpc, src.address, src.topics, fb, latest);
 
         const dayPlayers = new Map(), dayBuyers = new Map();
         const touch = (map, date, a) => { if (!map.has(date)) map.set(date, new Set()); map.get(date).add(a); };
@@ -252,6 +269,11 @@
           else if (t0 === T.DeedStaked) r.deeds_staked += 1;
           else if (t0 === T.DeedUnstaked) r.deeds_unstaked += 1;
         }
+        // 5% on item trades and on the Fertilizer marketplace, paid in USDG to the team wallet
+        for (const l of logs.items || []) {
+          const usdg = Number(W(l)[0]) / 1e6;
+          if (usdg < (chain.max_royalty_usdg || 1000)) rowFor(dayOf(parseInt(l.blockNumber, 16)))[addr(l.topics[1]) === A.market ? 'market_usdg' : 'items_usdg'] += usdg;
+        }
         for (const l of logs.truffle || []) {
           if (l.topics[0] === T.TruffleClaimed) rowFor(dayOf(parseInt(l.blockNumber, 16))).truffle_claimed_yield += E(W(l)[0]);
         }
@@ -274,28 +296,6 @@
         endBlock = latest; endTs = latestTs;
       }
 
-      // balances and settings right now
-      const pad = (a) => a.slice(2).padStart(64, '0');
-      const calls = [
-        ['eth_getBalance', [A.cornhub, 'latest']], ['eth_getBalance', [A.vault, 'latest']], ['eth_getBalance', [A.safe, 'latest']],
-        ['eth_getBalance', [A.staking, 'latest']], ['eth_getBalance', [A.team, 'latest']],
-        ['eth_call', [{ to: A.yield, data: SEL.balanceOf + pad(A.team) }, 'latest']],
-        ['eth_call', [{ to: A.yield, data: SEL.balanceOf + pad(A.truffle) }, 'latest']],
-        ['eth_call', [{ to: A.yield, data: SEL.totalSupply }, 'latest']],
-        ['eth_call', [{ to: A.cornhub, data: SEL.farmerFeeBps }, 'latest']],
-        ['eth_call', [{ to: A.cornhub, data: SEL.marketFeeBps }, 'latest']],
-        ['eth_call', [{ to: A.hook, data: SEL.sellTaxBps }, 'latest']],
-        ['eth_call', [{ to: A.vault, data: SEL.releaseRateBps }, 'latest']]
-      ];
-      const res = await rpc.batch(calls);
-      const big = (v) => (v && v !== '0x' ? BigInt(v.length > 66 ? v.slice(0, 66) : v) : null);
-      const val = (i, f) => { const v = big(res[i]); return v == null ? undefined : f(v); };
-      const state = {
-        cornhub_eth: val(0, E), vault_eth: val(1, E), safe_eth: val(2, E), staking_eth: val(3, E), team_eth: val(4, E),
-        team_yield: val(5, E), truffle_yield: val(6, E), yield_supply: val(7, E),
-        farmer_fee_bps: val(8, Number), broker_fee_bps: val(9, Number), sell_tax_now_bps: val(10, Number), coop_release_bps: val(11, Number)
-      };
-      for (const k of Object.keys(state)) if (state[k] === undefined) delete state[k];
       return { rows, state, latestBlock: latest, latestTs, added };
     }
 
